@@ -240,6 +240,14 @@
     .q-row.got .q-box{background:var(--ok);border-color:var(--ok)}
     .q-row.got .q-box::after{content:"";width:10px;height:5px;border-left:2.5px solid #fff;border-bottom:2.5px solid #fff;transform:rotate(-45deg) translate(1px,-1px)}
     .q-who{flex:0 0 auto;font-size:12px;font-weight:700;color:var(--muted)}
+    .q-edit{flex:0 0 auto;width:34px;height:34px;border:0;border-radius:50%;background:none;color:var(--faint);padding:0;display:grid;place-items:center}
+    .q-edit svg{width:17px;height:17px}
+    .q-edit:hover,.q-edit:focus-visible{color:var(--muted);background:var(--fill)}
+    .q-editing{gap:10px}
+    .q-editing .q-box{opacity:.4}
+    .q-input:focus,.q-input:focus-visible{outline:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--focus) 22%,transparent)}
+    .q-input{flex:1;min-width:0;height:36px;padding:0 10px;border:1.5px solid var(--focus);border-radius:10px;background:var(--field);color:var(--text);font:inherit;font-size:16px;font-weight:600;outline:none}
+    .q-save{flex:0 0 auto;height:36px;padding:0 14px;border:0;border-radius:10px;background:var(--accent);color:var(--on-accent);font:inherit;font-size:14px;font-weight:800}
     .q-x{flex:0 0 auto;width:34px;height:34px;border:0;border-radius:50%;background:none;color:var(--muted);font-size:20px;line-height:1;padding:0}
     .q-add{display:flex;align-items:center;gap:10px;margin:0;padding:4px 7px 4px 13px;border-top:1px solid var(--line);background:var(--card)}
     #listRows:empty + .q-add{border-top:0}
@@ -1138,7 +1146,7 @@
     onSnapshot, query, where, limit, serverTimestamp, arrayUnion, arrayRemove, Timestamp, writeBatch
   } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-firestore.js";
 
-  const VERSION = "1.11";
+  const VERSION = "1.12";
   // the computer layout (side menu): must match the @media rule in the styles
   const WIDE = window.matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)");
   WIDE.addEventListener?.("change", () => state.user && state.household && render());
@@ -2315,10 +2323,17 @@
   const entryKey = i => String(i.title || "").trim().toLowerCase();
   function entryRow(i) {
     const id = escapeHtml(i.id), title = escapeHtml(i.title);
+    // being renamed: the name becomes a text box, saved with Enter, Save or by tapping away (Esc puts it back)
+    if (state.editingEntry === i.id && !i.done) {
+      return `<form class="q-row q-editing" data-entry="${id}" data-edit-form="${id}" autocomplete="off">
+      <span class="q-box" aria-hidden="true"></span><input id="entryEdit" class="q-input" value="${title}" maxlength="200" enterkeyhint="done" aria-label="Name of this item">
+      <button type="submit" class="q-save">Save</button>
+    </form>`;
+    }
     const who = i.done && i.doneBy ? (i.doneBy === state.user.uid ? "You" : escapeHtml(nameOf(i.doneBy))) : "";
     return `<div class="q-row ${i.done ? "got" : ""}" data-entry="${id}">
       <button type="button" class="q-tick" data-action="entry-tick" data-id="${id}" aria-pressed="${!!i.done}"><span class="q-box"></span><span class="q-name"><span class="q-text">${title}</span></span></button>
-      ${who ? `<span class="q-who">${who}</span>` : ""}${i.done ? `<button type="button" class="q-x" data-action="entry-remove" data-id="${id}" aria-label="Remove ${title} for good">×</button>` : ""}
+      ${who ? `<span class="q-who">${who}</span>` : ""}${i.done ? `<button type="button" class="q-x" data-action="entry-remove" data-id="${id}" aria-label="Remove ${title} for good">×</button>` : `<button type="button" class="q-edit" data-action="entry-edit" data-id="${id}" aria-label="Change the name of ${title}" title="Change the name">${ICONS.pencil}</button>`}
     </div>`;
   }
   // Lines that move glide to their new place; new ones fade in where they land.
@@ -2364,7 +2379,10 @@
     const rows = toGet.map(entryRow).join(""), gotRows = got.map(entryRow).join("");
     if (rows + "|" + gotRows !== listDrawn) {
       listDrawn = rows + "|" + gotRows;
+      const typing = $("entryEdit"), kept = typing ? { value: typing.value, from: typing.selectionStart, to: typing.selectionEnd, focused: document.activeElement === typing } : null;
       flipEntries(() => { $("listRows").innerHTML = rows; $("listGot").innerHTML = gotRows; });
+      const box = $("entryEdit");
+      if (box && kept) { box.value = kept.value; if (kept.focused) { box.focus(); try { box.setSelectionRange(kept.from, kept.to); } catch {} } }
     }
     $("listLeft").textContent = toGet.length ? `${toGet.length} to get` : got.length ? "All got" : "Nothing on the list yet";
     $("listClear").classList.toggle("hidden", !got.length);
@@ -2400,6 +2418,46 @@
     if (el && !motionOff() && typeof el.animate === "function") el.animate([{ backgroundColor: "var(--soon-bg)" }, { backgroundColor: "var(--card)" }], { duration: 900, easing: "ease-out" });
   }
   // Adding something: if it's already on the list it just lights up; if it's been bought before, that one comes back.
+  // Renaming something on a list (to fix a spelling mistake, say).
+  function startEntryEdit(id) {
+    if (state.editingEntry && state.editingEntry !== id) saveEntryName();
+    state.editingEntry = id;
+    listDrawn = "";
+    render();
+    const box = $("entryEdit");
+    if (box) { box.focus(); box.select(); }
+  }
+  function stopEntryEdit() {
+    if (!state.editingEntry) return;
+    state.editingEntry = null;
+    listDrawn = "";
+    render();
+  }
+  function saveEntryName() {
+    const id = state.editingEntry, box = $("entryEdit"), item = id && findItem(id);
+    if (!id) return;
+    const text = String(box ? box.value : "").trim().replace(/\s+/g, " ").slice(0, 200);
+    if (item && text && text !== item.title) {
+      item.title = text;   // shows straight away; the saved copy follows
+      updateDoc(itemRef(id), { title: text, updatedAt: serverTimestamp() }).catch(writeFailed);
+    }
+    stopEntryEdit();
+  }
+  document.addEventListener("submit", event => {
+    if (!event.target.matches?.("[data-edit-form]")) return;
+    event.preventDefault();
+    saveEntryName();
+  });
+  document.addEventListener("keydown", event => {
+    if (event.target?.id === "entryEdit" && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); stopEntryEdit(); }
+  }, true);
+  document.addEventListener("focusout", event => {
+    // tapping away saves (but not when it's the Save button being tapped, which saves by itself)
+    if (event.target?.id !== "entryEdit") return;
+    const next = event.relatedTarget;
+    if (next && next.closest?.("[data-edit-form]")) return;
+    setTimeout(() => { if (state.editingEntry && $("entryEdit") && document.activeElement !== $("entryEdit")) saveEntryName(); }, 0);
+  });
   function addEntry(c, raw) {
     const text = String(raw || "").trim().replace(/\s+/g, " ").slice(0, 200);
     if (!c || !text) return false;
@@ -5210,6 +5268,7 @@
     "rem-back": () => closeRemCat(),
     "entry-tick": el => tickEntry(el),
     "entry-remove": el => removeEntry(el.dataset.id),
+    "entry-edit": el => startEntryEdit(el.dataset.id),
     "again-add": el => { const i = findItem(el.dataset.id), c = openList(); if (i && c) { addEntry(c, i.title); hideAgainFilter(); renderAgain(c); } },
     "list-clear": () => clearCrossed(),
     "cat-style": el => { const id = el.closest(".cat-row").dataset.id; state.catStyle = state.catStyle === id ? "" : id; renderCatSheet(); },
