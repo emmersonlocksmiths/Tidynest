@@ -1146,7 +1146,7 @@
     onSnapshot, query, where, limit, serverTimestamp, arrayUnion, arrayRemove, Timestamp, writeBatch
   } from "https://www.gstatic.com/firebasejs/12.9.0/firebase-firestore.js";
 
-  const VERSION = "1.12";
+  const VERSION = "1.13";
   // the computer layout (side menu): must match the @media rule in the styles
   const WIDE = window.matchMedia("(min-width: 900px) and (hover: hover) and (pointer: fine)");
   WIDE.addEventListener?.("change", () => state.user && state.household && render());
@@ -2391,7 +2391,7 @@
     renderAgain(c);
   }
   // Things bought before, as one-tap buttons: the ones got most often on this list (by how many times each has been
-  // ticked off), shown in alphabetical order. Typing narrows them down to the most-got ones that match.
+  // ticked off), most used first. Typing narrows them down to the most-got ones that match.
   const AGAIN_MOST = 12, AGAIN_TYPED = 8;
   function renderAgain(c) {
     const typed = $("quickAddInput").value.trim().toLowerCase();
@@ -2406,8 +2406,7 @@
     const ideas = entries.filter(i => i.cleared).sort((a, b) => dateValue(b.clearedAt) - dateValue(a.clearedAt))
       .filter(i => { const k = entryKey(i); if (onList.has(k) || seen.has(k) || (typed && !k.includes(typed))) return false; seen.add(k); return true; })
       .sort((a, b) => (times.get(entryKey(b)) || 0) - (times.get(entryKey(a)) || 0))   // most often first (then most recent)
-      .slice(0, typed ? AGAIN_TYPED : AGAIN_MOST)
-      .sort((a, b) => String(a.title).localeCompare(String(b.title), "en-AU", { sensitivity: "base", numeric: true }));
+      .slice(0, typed ? AGAIN_TYPED : AGAIN_MOST);
     const html = ideas.length ? `<b>${typed ? "Bought before" : "Again?"}</b>` + ideas.map(i => `<button type="button" data-action="again-add" data-id="${escapeHtml(i.id)}">+ ${escapeHtml(i.title)}</button>`).join("") : "";
     if ($("againBox").innerHTML !== html) $("againBox").innerHTML = html;
   }
